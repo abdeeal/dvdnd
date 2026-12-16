@@ -9,8 +9,8 @@
   --surface: #eae9e9;
   --surface2: #dedcdc;
   --text: #201e1d;
-  --muted: #605d5d;
-  --faint: #9b9797;
+  --muted: #5c5959;
+  --faint: #6c6868;
   --line: rgba(32, 30, 29, 0.4);
   --hair: rgba(32, 30, 29, 0.14);
   --accent: oklch(0.46 0.1 250);
@@ -19,9 +19,9 @@
   --accent-text: oklch(0.4 0.1 250);
   --green: oklch(0.5 0.13 150);
   --green-soft: oklch(0.93 0.05 150);
-  --amber: oklch(0.6 0.13 70);
+  --amber: oklch(0.47 0.12 68);
   --amber-soft: oklch(0.94 0.06 80);
-  --red: #ec3013;
+  --red: #c2240c;
   --red-soft: #ffe0d9;
   --font-sans: var(--font-archivo), Archivo, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
@@ -34,7 +34,7 @@
   --surface2: #2c2a29;
   --text: #f3f2f2;
   --muted: #b3afae;
-  --faint: #7d7979;
+  --faint: #8e8a8a;
   --line: rgba(243, 242, 242, 0.35);
   --hair: rgba(243, 242, 242, 0.12);
   --accent: oklch(0.74 0.1 250);
@@ -97,6 +97,37 @@ p {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 16px;
+  z-index: 100;
+  padding: 10px 14px;
+  background: var(--text);
+  color: var(--bg);
+  font: 600 13px var(--font-sans);
+  text-decoration: none;
+}
+.skip-link:focus-visible {
+  top: 12px;
+  color: var(--bg);
+}
+.modal-close {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 16px/1 var(--font-sans);
+  cursor: pointer;
+  flex: none;
+}
+.modal-close:hover {
+  background: var(--surface);
 }
 ::selection {
   background: var(--accent-soft);
