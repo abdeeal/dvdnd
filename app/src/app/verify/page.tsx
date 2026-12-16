@@ -175,6 +175,22 @@ export default function Verify() {
   const resumable = stored && stored.expiry > now && step === "form" && !alreadyEligible;
   const activeIndex = STEP_INDEX[step];
   const working = step === "issuing" || step === "proving" || step === "verifying";
+  const progressAnnouncement =
+    step === "kyc"
+      ? "Opening the identity check."
+      : step === "issuing"
+        ? "Reading your verified residence and issuing your credential."
+        : step === "proving"
+          ? "Generating your private zero-knowledge proof."
+          : step === "sign"
+            ? "Private proof is ready. Sign with your wallet to register on Stellar."
+            : step === "verifying"
+              ? "Verifying your proof on Stellar."
+              : step === "done"
+                ? "Verification complete. Your wallet is eligible to invest."
+                : step === "ineligible"
+                  ? "This residence is not eligible for Regulation S raises."
+                  : "";
 
   async function startDidit() {
     if (!investor) return;
@@ -221,7 +237,10 @@ export default function Verify() {
   }
 
   return (
-    <main className="page onb">
+    <main id="main-content" className="page onb">
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {progressAnnouncement}
+      </div>
       <Heading
         kicker="Eligibility"
         title="Prove you live outside the US."
@@ -251,7 +270,7 @@ export default function Verify() {
                     You already have a verified credential for <b>{countryName(stored!.country)}</b> in this browser. Build the
                     proof and register it with {investor.label}.
                   </p>
-                  <button className="btn btn-primary btn-wide" style={{ alignSelf: "flex-start" }} onClick={resume}>
+                  <button type="button" className="btn btn-primary btn-wide" style={{ alignSelf: "flex-start" }} onClick={resume}>
                     Continue
                   </button>
                 </>
@@ -277,7 +296,7 @@ export default function Verify() {
                     A few minutes with your ID document and a live selfie, on your phone or computer. dvdnd only keeps your
                     verified country of residence.
                   </p>
-                  <button className="btn btn-primary btn-wide" style={{ alignSelf: "flex-start" }} onClick={startDidit}>
+                  <button type="button" className="btn btn-primary btn-wide" style={{ alignSelf: "flex-start" }} onClick={startDidit}>
                     Verify my identity
                   </button>
                   <p className="small" style={{ margin: 0 }}>
@@ -295,7 +314,7 @@ export default function Verify() {
           {step === "kyc" && <Toast kind="pending" title="Opening the identity check" />}
 
           {working && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 560 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 560 }} aria-busy="true">
               {issued && (
                 <Toast kind="ok" title={`Credential issued for ${countryName(issued.country)}`}>
                   {issued.basis && <>Verified from your {issued.basis} · </>}
@@ -317,7 +336,7 @@ export default function Verify() {
               <Toast kind="ok" title={`Proof ready${proofMs ? ` in ${(proofMs / 1000).toFixed(1)} s` : ""}`}>
                 One signature registers it on Stellar.
               </Toast>
-              <button className="btn btn-primary btn-wide" style={{ alignSelf: "flex-start" }} onClick={signAndRegister}>
+              <button type="button" className="btn btn-primary btn-wide" style={{ alignSelf: "flex-start" }} onClick={signAndRegister}>
                 Sign with {investor.label}
               </button>
               {error && <Toast kind="error" title="Registration didn't go through">{error}</Toast>}
@@ -326,8 +345,8 @@ export default function Verify() {
 
           {step === "done" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 560 }}>
-              <div className="banner banner-green">
-                <span style={{ color: "var(--green)" }}>
+              <div className="banner banner-green" role="status" aria-live="polite">
+                <span aria-hidden="true" style={{ color: "var(--green)" }}>
                   <ShieldCheck size={22} />
                 </span>
                 <div style={{ flex: 1 }}>

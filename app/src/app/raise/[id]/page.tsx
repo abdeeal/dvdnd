@@ -42,25 +42,43 @@ export default function RaisePage({ params }: { params: Promise<{ id: string }> 
   const { data: l, error, reload } = useAsync(() => getListing(raiseId), [raiseId]);
   const [tab, setTab] = useState<Tab>("Overview");
 
-  if (error) return <main className="page"><div className="empty">Couldn&apos;t load this raise: {error}</div></main>;
-  if (!l) return <main className="page"><div className="skeleton" style={{ height: 320 }} /></main>;
+  if (error) return <main id="main-content" className="page"><div className="empty" role="alert">Couldn&apos;t load this raise: {error}</div></main>;
+  if (!l) return <main id="main-content" className="page"><div className="skeleton" role="status" aria-busy="true" style={{ height: 320 }}><span className="sr-only">Loading raise details…</span></div></main>;
+
+  function onTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    let nextIndex: number | null = null;
+    if (e.key === "ArrowRight") nextIndex = (currentIndex + 1) % TABS.length;
+    else if (e.key === "ArrowLeft") nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") nextIndex = 0;
+    else if (e.key === "End") nextIndex = TABS.length - 1;
+    if (nextIndex === null) return;
+    e.preventDefault();
+    const nextTab = TABS[nextIndex]!;
+    setTab(nextTab);
+    document.getElementById(`raise-tab-${nextTab.toLowerCase()}`)?.focus();
+  }
 
   return (
-    <main className="page">
-      <div className="small">
-        <Link href="/discover">Discover</Link> / {l.company.name}
-      </div>
+    <main id="main-content" className="page">
+      <nav aria-label="Breadcrumb" className="small">
+        <Link href="/discover">Discover</Link> <span aria-hidden="true">/</span> <span aria-current="page">{l.company.name}</span>
+      </nav>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(300px, 380px)", gap: 32, alignItems: "start" }} className="raise-layout">
         <div style={{ display: "flex", flexDirection: "column", gap: 24, minWidth: 0 }}>
           <Header l={l} />
           <KeyNumbers l={l} />
-          <div style={{ display: "flex", gap: 24, borderBottom: "1px solid var(--hair)" }} role="tablist">
-            {TABS.map((t) => (
+          <div style={{ display: "flex", gap: 24, borderBottom: "1px solid var(--hair)" }} role="tablist" aria-label="Raise details">
+            {TABS.map((t, index) => (
               <button
                 key={t}
+                type="button"
+                id={`raise-tab-${t.toLowerCase()}`}
                 role="tab"
                 aria-selected={t === tab}
+                aria-controls={`raise-panel-${t.toLowerCase()}`}
+                tabIndex={t === tab ? 0 : -1}
                 onClick={() => setTab(t)}
+                onKeyDown={(e) => onTabKeyDown(e, index)}
                 style={{
                   font: `${t === tab ? 600 : 400} 14px var(--font-sans)`,
                   background: "none",
@@ -76,10 +94,12 @@ export default function RaisePage({ params }: { params: Promise<{ id: string }> 
               </button>
             ))}
           </div>
-          {tab === "Overview" && <Overview l={l} />}
-          {tab === "Agreement" && <Agreement l={l} />}
-          {tab === "Dividends" && <Dividends l={l} />}
-          {tab === "Holders" && <Holders l={l} />}
+          <div id={`raise-panel-${tab.toLowerCase()}`} role="tabpanel" aria-labelledby={`raise-tab-${tab.toLowerCase()}`}>
+            {tab === "Overview" && <Overview l={l} />}
+            {tab === "Agreement" && <Agreement l={l} />}
+            {tab === "Dividends" && <Dividends l={l} />}
+            {tab === "Holders" && <Holders l={l} />}
+          </div>
         </div>
         <RaisePanel l={l} onChange={reload} />
       </div>
@@ -450,7 +470,7 @@ function RaisePanel({ l, onChange }: { l: Listing; onChange: () => void }) {
               )}
             </>
           ) : (
-            <button className="btn btn-primary btn-block" onClick={() => setInvesting(true)} style={{ justifyContent: "space-between" }}>
+            <button type="button" className="btn btn-primary btn-block" onClick={() => setInvesting(true)} style={{ justifyContent: "space-between" }}>
               <span>Invest</span>
               <span className="num" style={{ fontSize: 13, fontWeight: 500 }}>
                 {fmt(fromUnits(r.price), 2)} USDC / token
@@ -476,6 +496,7 @@ function RaisePanel({ l, onChange }: { l: Listing; onChange: () => void }) {
               : "The deadline passed without reaching the minimum. Closing it opens refunds for every investor."}
           </p>
           <button
+            type="button"
             className="btn btn-primary btn-block"
             disabled={!actor || busy !== null}
             onClick={() => act("close", () => offering.finalize(actor!, r.id), "Raise closed")}
@@ -487,6 +508,7 @@ function RaisePanel({ l, onChange }: { l: Listing; onChange: () => void }) {
 
       {r.state === RaiseState.Succeeded && investor && myUsdc > 0 && (
         <button
+          type="button"
           className="btn btn-green btn-block"
           disabled={busy !== null}
           onClick={() => act("claim", () => offering.claimTokens(investor, r.id), lockedUp(r) ? "Tokens claimed into the dividend vault" : "Tokens claimed")}
@@ -502,7 +524,7 @@ function RaisePanel({ l, onChange }: { l: Listing; onChange: () => void }) {
       )}
 
       {r.state === RaiseState.Failed && investor && myUsdc > 0 && (
-        <button className="btn btn-primary btn-block" disabled={busy !== null} onClick={() => act("refund", () => offering.refund(investor, r.id), "Refund received")}>
+        <button type="button" className="btn btn-primary btn-block" disabled={busy !== null} onClick={() => act("refund", () => offering.refund(investor, r.id), "Refund received")}>
           {busy === "refund" ? "Refunding…" : `Claim refund of ${fmt(myUsdc, 2)} USDC`}
         </button>
       )}
@@ -520,6 +542,14 @@ function RaisePanel({ l, onChange }: { l: Listing; onChange: () => void }) {
         </p>
       )}
 
+      {busy && (
+        <Toast
+          kind="pending"
+          title={busy === "close" ? "Closing raise" : busy === "claim" ? "Claiming tokens" : "Claiming refund"}
+        >
+          Waiting for Stellar confirmation.
+        </Toast>
+      )}
       {result && (
         <Toast kind="ok" title={result.title}>
           <TxLink hash={result.hash} />
@@ -528,7 +558,7 @@ function RaisePanel({ l, onChange }: { l: Listing; onChange: () => void }) {
       {error && <Toast kind="error" title="That didn't go through">{error}</Toast>}
 
       <div className="small" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <span style={{ width: 16, height: 16, background: "var(--text)", color: "var(--bg)", display: "inline-flex", alignItems: "center", justifyContent: "center", font: "800 9px var(--font-sans)" }}>S</span>
+        <span aria-hidden="true" style={{ width: 16, height: 16, background: "var(--text)", color: "var(--bg)", display: "inline-flex", alignItems: "center", justifyContent: "center", font: "800 9px var(--font-sans)" }}>S</span>
         Escrow contract on Stellar
         <a className="mono" href={`${NETWORK.explorer}/contract/${CONTRACTS.offering}`} target="_blank" rel="noreferrer">
           {CONTRACTS.offering.slice(0, 4)}…{CONTRACTS.offering.slice(-4)} ↗

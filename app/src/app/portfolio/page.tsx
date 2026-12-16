@@ -26,7 +26,7 @@ export default function PortfolioPage() {
 
   if (ready && !investor)
     return (
-      <main className="page">
+      <main id="main-content" className="page">
         <h1 className="h1">Portfolio</h1>
         <div className="empty">
           <div style={{ fontWeight: 800 }}>Sign in to see your portfolio</div>
@@ -54,10 +54,14 @@ export default function PortfolioPage() {
 
   const t = data?.totals;
   return (
-    <main className="page">
+    <main id="main-content" className="page">
       <h1 className="h1">Portfolio</h1>
-      {error && <div className="empty">Couldn&apos;t load your portfolio: {error}</div>}
-      {!data && !error && <div className="skeleton" style={{ height: 120 }} />}
+      {error && <div className="empty" role="alert">Couldn&apos;t load your portfolio: {error}</div>}
+      {!data && !error && (
+        <div className="skeleton" role="status" aria-busy="true" style={{ height: 120 }}>
+          <span className="sr-only">Loading portfolio…</span>
+        </div>
+      )}
       {data && t && (
         <>
           <div className="grid-cells" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", borderTop: "2px solid var(--line)" }}>
@@ -87,6 +91,7 @@ export default function PortfolioPage() {
                 .map((h) => (
                   <button
                     key={h.listing.raise.id}
+                    type="button"
                     className="btn btn-green btn-sm"
                     disabled={busy !== null}
                     onClick={() => act(`div-${h.listing.raise.id}`, `${fmt(h.claimable, 2)} USDC is in your wallet`, () => vault.claim(investor!, h.listing.raise.token), "vault")}
@@ -97,6 +102,11 @@ export default function PortfolioPage() {
             </div>
           </div>
 
+          {busy && (
+            <Toast kind="pending" title="Submitting transaction">
+              Waiting for Stellar confirmation.
+            </Toast>
+          )}
           {result && (
             <Toast kind="ok" title={result.title}>
               Confirmed on Stellar · <TxLink hash={result.hash} />
@@ -108,7 +118,7 @@ export default function PortfolioPage() {
             <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
               <h2 className="h2">Holdings</h2>
               {upcomingEvents(data.holdings).length > 0 && (
-                <button className="btn btn-secondary btn-sm" onClick={() => downloadCalendar(data.holdings)}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => downloadCalendar(data.holdings)}>
                   Add to calendar
                 </button>
               )}
@@ -118,12 +128,12 @@ export default function PortfolioPage() {
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Company</th>
-                      <th className="r">Tokens</th>
-                      <th>Lock status</th>
-                      <th className="r">Value</th>
-                      <th className="r">Target yield</th>
-                      <th />
+                      <th scope="col">Company</th>
+                      <th scope="col" className="r">Tokens</th>
+                      <th scope="col">Lock status</th>
+                      <th scope="col" className="r">Value</th>
+                      <th scope="col" className="r">Target yield</th>
+                      <th scope="col"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -164,13 +174,19 @@ export default function PortfolioPage() {
                           <td className="r num green">{(targetYield(h.listing) * 100).toFixed(1)}%</td>
                           <td className="r" style={{ whiteSpace: "nowrap" }}>
                             {!lockedUp(h.listing.raise) && !h.frozen && (
-                              <Link href={`/trade/${h.listing.raise.id}`} className="btn btn-secondary btn-sm">
+                              <Link
+                                href={`/trade/${h.listing.raise.id}`}
+                                className="btn btn-secondary btn-sm"
+                                aria-label={`Trade ${h.listing.company.name}`}
+                              >
                                 Trade
                               </Link>
                             )}{" "}
                             {h.frozen && !lockedUp(h.listing.raise) && (
                               <button
+                                type="button"
                                 className="btn btn-primary btn-sm"
+                                aria-label={`Release lock-up for ${h.listing.company.name}`}
                                 disabled={busy !== null}
                                 onClick={() => act(`release-${h.listing.raise.id}`, "Lock-up released", () => offering.release(investor!, h.listing.raise.id), "offering")}
                               >
@@ -178,12 +194,22 @@ export default function PortfolioPage() {
                               </button>
                             )}
                             {h.wallet - h.inOrders > 0 && !h.frozen && (
-                              <button className="btn btn-primary btn-sm" onClick={() => setModal({ h, mode: "lock" })}>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                aria-label={`Lock ${fmt(h.wallet - h.inOrders)} ${h.listing.company.name} tokens`}
+                                onClick={() => setModal({ h, mode: "lock" })}
+                              >
                                 Lock {fmt(h.wallet - h.inOrders)}
                               </button>
                             )}{" "}
                             {h.locked + h.pending > 0 && !h.frozen && (
-                              <button className="btn btn-secondary btn-sm" onClick={() => setModal({ h, mode: "unlock" })}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                aria-label={`Unlock ${h.listing.company.name} tokens`}
+                                onClick={() => setModal({ h, mode: "unlock" })}
+                              >
                                 Unlock
                               </button>
                             )}
@@ -212,11 +238,11 @@ export default function PortfolioPage() {
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Raise</th>
-                      <th className="r">Amount</th>
-                      <th>Status</th>
-                      <th>Deadline</th>
-                      <th />
+                      <th scope="col">Raise</th>
+                      <th scope="col" className="r">Amount</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Deadline</th>
+                      <th scope="col"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -241,7 +267,9 @@ export default function PortfolioPage() {
                           <td className="r" style={{ whiteSpace: "nowrap" }}>
                             {l.raise.state === RaiseState.Succeeded && (
                               <button
+                                type="button"
                                 className="btn btn-green btn-sm"
+                                aria-label={`Claim ${fmt(tokens)} ${l.company.name} tokens`}
                                 disabled={busy !== null}
                                 onClick={() => act(`claim-${l.raise.id}`, `${fmt(tokens)} ${l.company.name} tokens claimed`, () => offering.claimTokens(investor!, l.raise.id), "offering")}
                               >
@@ -250,7 +278,9 @@ export default function PortfolioPage() {
                             )}
                             {l.raise.state === RaiseState.Failed && (
                               <button
+                                type="button"
                                 className="btn btn-primary btn-sm"
+                                aria-label={`Claim refund for ${l.company.name}`}
                                 disabled={busy !== null}
                                 onClick={() => act(`refund-${l.raise.id}`, `${fmt(amount, 2)} USDC refunded`, () => offering.refund(investor!, l.raise.id), "offering")}
                               >
@@ -258,7 +288,7 @@ export default function PortfolioPage() {
                               </button>
                             )}
                             {l.raise.state === RaiseState.Open && (
-                              <Link href={`/raise/${l.raise.id}`} className="btn btn-secondary btn-sm">
+                              <Link href={`/raise/${l.raise.id}`} className="btn btn-secondary btn-sm" aria-label={`View ${l.company.name} raise`}>
                                 View raise
                               </Link>
                             )}

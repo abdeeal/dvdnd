@@ -53,7 +53,7 @@ export default function SignIn() {
   }
 
   return (
-    <main className="page onb" style={{ maxWidth: 1040 }}>
+    <main id="main-content" className="page onb" style={{ maxWidth: 1040 }}>
       <Heading
         kicker="Sign in"
         title="Welcome to dvdnd."
@@ -88,16 +88,16 @@ export default function SignIn() {
                 </div>
               )}
               {existing ? (
-                <button className="btn btn-primary btn-block" onClick={() => router.push(p.role === "company" ? "/company" : "/discover")}>
+                <button type="button" className="btn btn-primary btn-block" onClick={() => router.push(p.role === "company" ? "/company" : "/discover")}>
                   Continue →
                 </button>
               ) : (
                 <>
-                  <button className="btn btn-primary btn-block" onClick={() => go(p.role, "connect")} disabled={busy !== null}>
+                  <button type="button" className="btn btn-primary btn-block" onClick={() => go(p.role, "connect")} disabled={busy !== null}>
                     {mine && busy?.how === "connect" ? "Waiting for your wallet…" : "Connect a Stellar wallet"}
                   </button>
                   {IS_TESTNET && <>
-                  <button className="btn btn-secondary btn-block" onClick={() => go(p.role, "demo")} disabled={busy !== null}>
+                  <button type="button" className="btn btn-secondary btn-block" onClick={() => go(p.role, "demo")} disabled={busy !== null}>
                     {mine && busy?.how === "demo" ? "Creating demo wallet…" : "Use a testnet demo wallet"}
                   </button>
                   {importing === p.role ? (
@@ -108,18 +108,18 @@ export default function SignIn() {
                       }}
                       style={{ display: "flex", flexDirection: "column", gap: 8 }}
                     >
-                      <label className="field">
+                      <label className="field" htmlFor={`secret-${p.role}`}>
                         <span>Demo wallet secret key</span>
                         <span className="input-wrap">
                           <input id={`secret-${p.role}`} type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="S…" />
                         </span>
                       </label>
-                      <button className="btn btn-secondary btn-sm" disabled={busy !== null || !secret.trim()}>
+                      <button type="submit" className="btn btn-secondary btn-sm" disabled={busy !== null || !secret.trim()}>
                         {mine && busy?.how === "import" ? "Restoring…" : "Restore wallet"}
                       </button>
                     </form>
                   ) : (
-                    <button className="btn btn-link btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => setImporting(p.role)}>
+                    <button type="button" className="btn btn-link btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => setImporting(p.role)}>
                       Restore a demo wallet from its secret key
                     </button>
                   )}

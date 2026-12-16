@@ -30,7 +30,7 @@ export default function Discover() {
   }, [data]);
 
   return (
-    <main className="page">
+    <main id="main-content" className="page">
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24, flexWrap: "wrap" }}>
         <div>
           <h1 className="h1">Discover</h1>
@@ -39,10 +39,10 @@ export default function Discover() {
           </p>
         </div>
         <div className="seg" role="group" aria-label="View">
-          <button aria-pressed={tab === "raises"} onClick={() => setTab("raises")}>
+          <button type="button" aria-pressed={tab === "raises"} onClick={() => setTab("raises")}>
             Raises · {raises.length}
           </button>
-          <button aria-pressed={tab === "trading"} onClick={() => setTab("trading")}>
+          <button type="button" aria-pressed={tab === "trading"} onClick={() => setTab("trading")}>
             Trading · {trading.length}
           </button>
         </div>
@@ -50,7 +50,7 @@ export default function Discover() {
 
       <div className="rule" />
 
-      {error && <div className="empty">Couldn&apos;t load raises from Stellar: {error}</div>}
+      {error && <div className="empty" role="alert">Couldn&apos;t load raises from Stellar: {error}</div>}
       {loading && !data && <Skeletons />}
 
       {data && tab === "raises" &&
@@ -164,7 +164,13 @@ function TradingRow({ l }: { l: Listing }) {
 
 function Skeletons() {
   return (
-    <div className="grid-cells" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }}>
+    <div
+      className="grid-cells"
+      role="status"
+      aria-busy="true"
+      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }}
+    >
+      <span className="sr-only">Loading raises…</span>
       {[0, 1].map((i) => (
         <div key={i} className="skeleton" style={{ height: 220 }} />
       ))}
