@@ -2,7 +2,7 @@
 
 import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
-import { CONTRACTS, UNIT } from "./config";
+import { CONTRACTS, FEE_SPONSORSHIP_ENABLED, UNIT } from "./config";
 import { invoke, read, type Signer } from "./stellar";
 import { ISO_3166 } from "./iso3166";
 
@@ -296,7 +296,9 @@ export const offering = {
     invoke(s, CONTRACTS.offering, "invest", [sc.u32(raiseId), sc.address(s.publicKey), sc.i128(amount)]),
   finalize: (s: Signer, raiseId: number) => invoke(s, CONTRACTS.offering, "finalize", [sc.u32(raiseId)]),
   claimTokens: (s: Signer, raiseId: number) =>
-    invoke(s, CONTRACTS.offering, "claim_tokens", [sc.u32(raiseId), sc.address(s.publicKey)]),
+    invoke(s, CONTRACTS.offering, "claim_tokens", [sc.u32(raiseId), sc.address(s.publicKey)], {
+      sponsor: FEE_SPONSORSHIP_ENABLED,
+    }),
   refund: (s: Signer, raiseId: number) =>
     invoke(s, CONTRACTS.offering, "refund", [sc.u32(raiseId), sc.address(s.publicKey)]),
   authorizeHolder: (s: Signer, raiseId: number) =>
@@ -366,11 +368,17 @@ export async function pool(token: string): Promise<Pool> {
 
 export const vault = {
   lock: (s: Signer, token: string, amount: bigint) =>
-    invoke(s, CONTRACTS.vault, "lock", [sc.address(token), sc.address(s.publicKey), sc.i128(amount)]),
+    invoke(s, CONTRACTS.vault, "lock", [sc.address(token), sc.address(s.publicKey), sc.i128(amount)], {
+      sponsor: FEE_SPONSORSHIP_ENABLED,
+    }),
   unlock: (s: Signer, token: string, amount: bigint) =>
-    invoke(s, CONTRACTS.vault, "unlock", [sc.address(token), sc.address(s.publicKey), sc.i128(amount)]),
+    invoke(s, CONTRACTS.vault, "unlock", [sc.address(token), sc.address(s.publicKey), sc.i128(amount)], {
+      sponsor: FEE_SPONSORSHIP_ENABLED,
+    }),
   claim: (s: Signer, token: string) =>
-    invoke(s, CONTRACTS.vault, "claim", [sc.address(token), sc.address(s.publicKey)]),
+    invoke(s, CONTRACTS.vault, "claim", [sc.address(token), sc.address(s.publicKey)], {
+      sponsor: FEE_SPONSORSHIP_ENABLED,
+    }),
   startPeriod: (s: Signer, token: string) => invoke(s, CONTRACTS.vault, "start_period", [sc.address(token)]),
   distribute: (s: Signer, token: string, amount: bigint) =>
     invoke(s, CONTRACTS.vault, "distribute", [sc.address(token), sc.address(s.publicKey), sc.i128(amount)]),

@@ -14,9 +14,10 @@ import {
   scValToNative,
   TransactionBuilder,
   xdr,
+  type FeeBumpTransaction,
   type Transaction,
 } from "@stellar/stellar-sdk";
-import { NETWORK, USDC_ISSUER } from "./config";
+import { FEE_SPONSORSHIP_ENABLED, NETWORK, USDC_ISSUER } from "./config";
 
 // Without an RPC URL (e.g. mainnet before configuration) calls fail with a
 // clear host name instead of crashing at import; the config banner explains.
@@ -73,18 +74,24 @@ export async function read<T = unknown>(contractId: string, method: string, args
   return (sim.result?.retval ? scValToNative(sim.result.retval) : undefined) as T;
 }
 
+export type SubmitOptions = {
+  /** Wrap and submit via /api/sponsor when testnet fee sponsorship is enabled. */
+  sponsor?: boolean;
+};
+
 /** Invokes a contract function as `signer`, waits for the result and decodes the return value. */
 export async function invoke(
   signer: Signer,
   contractId: string,
   method: string,
   args: xdr.ScVal[] = [],
+  options?: SubmitOptions,
 ): Promise<TxResult> {
-  return sorobanOp(signer, new Contract(contractId).call(method, ...args));
+  return sorobanOp(signer, new Contract(contractId).call(method, ...args), options);
 }
 
 /** Simulates, prepares, signs and submits one Soroban operation (invoke or deploy). */
-export async function sorobanOp(signer: Signer, op: xdr.Operation): Promise<TxResult> {
+export async function sorobanOp(signer: Signer, op: xdr.Operation, options?: SubmitOptions): Promise<TxResult> {
   const account = await server.getAccount(signer.publicKey);
   const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK.passphrase })
     .addOperation(op)
@@ -96,19 +103,40 @@ export async function sorobanOp(signer: Signer, op: xdr.Operation): Promise<TxRe
   } catch (e) {
     throw new TxError(explain(String(e)));
   }
-  return submit(await signer.sign(prepared));
+  const signed = await signer.sign(prepared);
+  return options?.sponsor && FEE_SPONSORSHIP_ENABLED ? submitSponsored(signed) : submitTransaction(signed);
 }
 
 /** Builds, signs and submits classic operations for `signer`, with an optional memo. */
-export async function classic(signer: Signer, ops: xdr.Operation[], memo?: Memo): Promise<TxResult> {
+export async function classic(
+  signer: Signer,
+  ops: xdr.Operation[],
+  memo?: Memo,
+  options?: SubmitOptions,
+): Promise<TxResult> {
   const account = await server.getAccount(signer.publicKey);
   const builder = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK.passphrase, memo });
   ops.forEach((op) => builder.addOperation(op));
   const tx = builder.setTimeout(60).build();
-  return submit(await signer.sign(tx));
+  const signed = await signer.sign(tx);
+  return options?.sponsor && FEE_SPONSORSHIP_ENABLED ? submitSponsored(signed) : submitTransaction(signed);
 }
 
-async function submit(tx: Transaction): Promise<TxResult> {
+async function submitSponsored(signedInner: Transaction): Promise<TxResult> {
+  const res = await fetch("/api/sponsor", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ xdr: signedInner.toXDR() }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { hash?: string; returnValue?: unknown; error?: string };
+  if (!res.ok || !body.hash) {
+    throw new TxError(body.error ?? "Sponsored transaction failed.", body.hash);
+  }
+  return { hash: body.hash, returnValue: body.returnValue };
+}
+
+/** Submits a signed Transaction or FeeBumpTransaction to Soroban RPC and waits for confirmation. */
+export async function submitTransaction(tx: Transaction | FeeBumpTransaction): Promise<TxResult> {
   const sent = await server.sendTransaction(tx);
   if (sent.status === "ERROR") throw new TxError("The network rejected the transaction.", sent.hash);
   for (let i = 0; i < 40; i++) {

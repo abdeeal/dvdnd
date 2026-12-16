@@ -4,7 +4,7 @@
 
 import { Asset, Operation } from "@stellar/stellar-sdk";
 import { shareAsset } from "./compliance";
-import { NETWORK } from "./config";
+import { FEE_SPONSORSHIP_ENABLED, NETWORK } from "./config";
 import { classic, USDC, type Signer } from "./stellar";
 
 export async function shareToken(token: string) {
@@ -74,17 +74,27 @@ export async function myOffers(account: string, asset: Asset): Promise<Offer[]> 
 const amount = (n: number) => n.toFixed(7);
 
 export function placeOrder(s: Signer, asset: Asset, side: "buy" | "sell", tokens: number, price: number) {
-  return classic(s, [
-    side === "sell"
-      ? Operation.manageSellOffer({ selling: asset, buying: USDC, amount: amount(tokens), price: amount(price) })
-      : Operation.manageBuyOffer({ selling: USDC, buying: asset, buyAmount: amount(tokens), price: amount(price) }),
-  ]);
+  return classic(
+    s,
+    [
+      side === "sell"
+        ? Operation.manageSellOffer({ selling: asset, buying: USDC, amount: amount(tokens), price: amount(price) })
+        : Operation.manageBuyOffer({ selling: USDC, buying: asset, buyAmount: amount(tokens), price: amount(price) }),
+    ],
+    undefined,
+    { sponsor: FEE_SPONSORSHIP_ENABLED },
+  );
 }
 
 export function cancelOrder(s: Signer, asset: Asset, offer: Offer) {
-  return classic(s, [
-    offer.side === "sell"
-      ? Operation.manageSellOffer({ selling: asset, buying: USDC, amount: "0", price: amount(offer.price), offerId: offer.id })
-      : Operation.manageBuyOffer({ selling: USDC, buying: asset, buyAmount: "0", price: amount(offer.price), offerId: offer.id }),
-  ]);
+  return classic(
+    s,
+    [
+      offer.side === "sell"
+        ? Operation.manageSellOffer({ selling: asset, buying: USDC, amount: "0", price: amount(offer.price), offerId: offer.id })
+        : Operation.manageBuyOffer({ selling: USDC, buying: asset, buyAmount: "0", price: amount(offer.price), offerId: offer.id }),
+    ],
+    undefined,
+    { sponsor: FEE_SPONSORSHIP_ENABLED },
+  );
 }

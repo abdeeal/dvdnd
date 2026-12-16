@@ -85,3 +85,6 @@ export const PLATFORM_SCOPE = 1n;
 
 /** Didit runs the identity check (ID, liveness, proof of address, AML) behind our own issuer. */
 export const DIDIT_ENABLED = process.env.NEXT_PUBLIC_DIDIT_ENABLED === "1";
+
+/** Testnet-only CAP-15 fee sponsorship for allowlisted investor actions (claim, lock/unlock, share-token offers). */
+export const FEE_SPONSORSHIP_ENABLED = IS_TESTNET && process.env.NEXT_PUBLIC_FEE_SPONSORSHIP_ENABLED === "1";
