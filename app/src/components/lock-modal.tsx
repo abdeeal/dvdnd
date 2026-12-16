@@ -35,29 +35,41 @@ export function LockModal({ holding, mode, onClose, onDone }: { holding: Holding
   }
 
   return (
-    <Modal title={`${mode === "lock" ? "Lock" : "Unlock"} ${name} tokens`} onClose={onClose}>
+    <Modal title={`${mode === "lock" ? "Lock" : "Unlock"} ${name} tokens`} dismissible={state !== "busy"} onClose={onClose}>
       {state === "done" ? (
         <>
           <Toast kind="ok" title={`${fmt(value)} tokens ${mode === "lock" ? "locked" : "unlocked"}`}>
             {hash && <TxLink hash={hash} />}
           </Toast>
-          <button className="btn btn-secondary btn-sm" style={{ alignSelf: "flex-start" }} onClick={onClose}>
+          <button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: "flex-start" }} onClick={onClose}>
             Close
           </button>
         </>
       ) : (
         <>
-          <label className="field">
+          <label className="field" htmlFor="lockAmount">
             <span>Amount to {mode}</span>
             <span className="input-wrap" data-error={value > max}>
-              <input id="lockAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <input
+                id="lockAmount"
+                inputMode="decimal"
+                value={amount}
+                aria-invalid={value > max}
+                aria-describedby="lockAmountHelp"
+                onChange={(e) => setAmount(e.target.value)}
+              />
               <span className="input-suffix">tokens</span>
             </span>
-            <span className="small" style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>
+            <span id="lockAmountHelp" className="small" style={{ display: "flex", justifyContent: "space-between" }}>
+              <span className={value > max ? "red" : undefined}>
                 {fmt(max)} {mode === "lock" ? "unlocked" : "locked"} available
               </span>
-              <button type="button" className="btn-link" style={{ border: 0, background: "none", cursor: "pointer", font: "inherit" }} onClick={() => setAmount(String(max))}>
+              <button
+                type="button"
+                className="btn-link"
+                style={{ border: 0, background: "none", cursor: "pointer", font: "inherit" }}
+                onClick={() => setAmount(String(max))}
+              >
                 Max
               </button>
             </span>
@@ -83,12 +95,17 @@ export function LockModal({ holding, mode, onClose, onDone }: { holding: Holding
               <span>Unlocked tokens earn nothing for the current period. Dividends you&apos;ve already earned stay claimable.</span>
             </div>
           )}
+          {state === "busy" && (
+            <Toast kind="pending" title={`${mode === "lock" ? "Locking" : "Unlocking"} ${fmt(value || 0)} tokens`}>
+              Waiting for Stellar confirmation.
+            </Toast>
+          )}
           {error && <Toast kind="error" title="That didn't go through">{error}</Toast>}
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn btn-primary btn-sm" style={{ flex: 1 }} disabled={state === "busy" || !(value > 0) || value > max} onClick={submit}>
+            <button type="button" className="btn btn-primary btn-sm" style={{ flex: 1 }} disabled={state === "busy" || !(value > 0) || value > max} onClick={submit}>
               {state === "busy" ? "Waiting for Stellar…" : `${mode === "lock" ? "Lock" : "Unlock"} ${fmt(value || 0)} tokens`}
             </button>
-            <button className="btn btn-secondary btn-sm" onClick={onClose}>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={state === "busy"} onClick={onClose}>
               Cancel
             </button>
           </div>

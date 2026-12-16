@@ -16,7 +16,7 @@ const STATUS_CLASS: Record<RaiseStatus, string> = {
 export function StatusPill({ status }: { status: RaiseStatus }) {
   return (
     <span className={`pill ${STATUS_CLASS[status]}`}>
-      <i className="pill-dot" />
+      <i className="pill-dot" aria-hidden="true" />
       {status}
     </span>
   );
@@ -54,8 +54,8 @@ export function LockPill({ days }: { days: number }) {
 
 export function PendingPill({ label = "Pending" }: { label?: string }) {
   return (
-    <span className="pill pill-amber">
-      <i className="spinner" />
+    <span className="pill pill-amber" role="status" aria-live="polite">
+      <i className="spinner" aria-hidden="true" />
       {label}
     </span>
   );
@@ -140,7 +140,8 @@ export function TxLink({ hash }: { hash: string }) {
   const short = hash.length > 12 ? `${hash.slice(0, 4)}…${hash.slice(-4)}` : hash;
   return (
     <a className="mono" href={EXPLORER + hash} target="_blank" rel="noreferrer">
-      {short} ↗
+      {short} <span aria-hidden="true">↗</span>
+      <span className="sr-only"> (opens transaction on Stellar Explorer in a new tab)</span>
     </a>
   );
 }
@@ -149,6 +150,7 @@ export function VerifiedOnStellar({ hash }: { hash: string }) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12 }}>
       <span
+        aria-hidden="true"
         style={{
           width: 16,
           height: 16,
@@ -177,15 +179,22 @@ export function Toast({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="toast" data-kind={kind} role="status">
-      {kind === "pending" && <i className="spinner" style={{ color: "var(--amber)", width: 14, height: 14, marginTop: 2 }} />}
+    <div
+      className="toast"
+      data-kind={kind}
+      role={kind === "error" ? "alert" : "status"}
+      aria-live={kind === "error" ? "assertive" : "polite"}
+      aria-atomic="true"
+    >
+      {kind === "pending" && <i className="spinner" aria-hidden="true" style={{ color: "var(--amber)", width: 14, height: 14, marginTop: 2 }} />}
       {kind === "ok" && (
-        <span style={{ color: "var(--green)", marginTop: 3 }}>
+        <span aria-hidden="true" style={{ color: "var(--green)", marginTop: 3 }}>
           <Check strokeWidth={3} />
         </span>
       )}
       {kind === "error" && (
         <span
+          aria-hidden="true"
           style={{
             width: 14,
             height: 14,

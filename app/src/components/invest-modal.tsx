@@ -116,7 +116,7 @@ export function InvestModal({ listing, onClose, onInvested }: { listing: Listing
           <Link href="/portfolio" className="btn btn-primary btn-sm" style={{ flex: 1 }}>
             View portfolio
           </Link>
-          <button className="btn btn-secondary btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
             Close
           </button>
         </div>
@@ -125,8 +125,13 @@ export function InvestModal({ listing, onClose, onInvested }: { listing: Listing
 
   if (step === "confirm" || step === "sending")
     return (
-      <Modal title="Confirm investment" step="Step 2 of 3" onClose={step === "sending" ? () => {} : onClose}>
-        <div>
+      <Modal
+        title="Confirm investment"
+        step="Step 2 of 3"
+        dismissible={step !== "sending"}
+        onClose={step === "sending" ? () => {} : onClose}
+      >
+        <div aria-busy={step === "sending"}>
           <ReceiptRow label="To escrow for">{name}</ReceiptRow>
           <ReceiptRow label="Amount">{fmt(value, 2)} USDC</ReceiptRow>
           <ReceiptRow label="Tokens on success">{fmt(tokens)}</ReceiptRow>
@@ -139,10 +144,10 @@ export function InvestModal({ listing, onClose, onInvested }: { listing: Listing
           </Toast>
         ) : (
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={send}>
+            <button type="button" className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={send}>
               Confirm
             </button>
-            <button className="btn btn-secondary btn-sm" onClick={() => setStep("amount")}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStep("amount")}>
               Back
             </button>
           </div>
@@ -153,18 +158,25 @@ export function InvestModal({ listing, onClose, onInvested }: { listing: Listing
 
   return (
     <Modal title={`Invest in ${name}`} step="Step 1 of 3" onClose={onClose}>
-      <label className="field">
+      <label className="field" htmlFor="investAmount">
         <span>Amount</span>
-        <span className="input-wrap" data-error={tooMuch || overMax}>
-          <input id="investAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <span className="input-wrap" data-error={tooMuch || overMax || belowMin}>
+          <input
+            id="investAmount"
+            inputMode="decimal"
+            value={amount}
+            aria-invalid={tooMuch || overMax || belowMin}
+            aria-describedby={minimum > 0 ? "investAmountHelp investAmountMin" : "investAmountHelp"}
+            onChange={(e) => setAmount(e.target.value)}
+          />
           <span className="input-suffix">USDC</span>
         </span>
-        <span className="small" style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+        <span id="investAmountHelp" className="small" style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
           <span className={tooMuch ? "red" : undefined}>Available {fmt(available, 2)}</span>
           <span className={overMax ? "red" : undefined}>Room left {fmt(room, 2)}</span>
         </span>
         {minimum > 0 && (
-          <span className={`small${belowMin ? " red" : ""}`}>
+          <span id="investAmountMin" className={`small${belowMin ? " red" : ""}`}>
             Minimum {fmt(minimum)} USDC in total{standing?.existing ? ` (you have ${fmt(standing.existing, 2)} in escrow)` : ""}
             {regD && standing && !standing.attested ? ", the 506(c) minimum without a verifier's attestation." : "."}
           </span>
@@ -202,10 +214,10 @@ export function InvestModal({ listing, onClose, onInvested }: { listing: Listing
         </span>
       </label>
       <div style={{ display: "flex", gap: 8 }}>
-        <button className="btn btn-primary btn-sm" style={{ flex: 1 }} disabled={!agreed || !(value > 0) || tooMuch || overMax || belowMin || !standing || Boolean(standing.blocked)} onClick={() => setStep("confirm")}>
+        <button type="button" className="btn btn-primary btn-sm" style={{ flex: 1 }} disabled={!agreed || !(value > 0) || tooMuch || overMax || belowMin || !standing || Boolean(standing.blocked)} onClick={() => setStep("confirm")}>
           Continue
         </button>
-        <button className="btn btn-secondary btn-sm" onClick={onClose}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
           Cancel
         </button>
       </div>

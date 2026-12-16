@@ -107,10 +107,10 @@ export function AccreditationBox({ raise, investor, state, onChange }: { raise: 
       {!state.selfCertified ? (
         <>
           <div className="seg" role="group" aria-label="Investing as" style={{ alignSelf: "flex-start" }}>
-            <button aria-pressed={!entity} onClick={() => setEntity(false)}>
+            <button type="button" aria-pressed={!entity} onClick={() => setEntity(false)}>
               As a person
             </button>
-            <button aria-pressed={entity} onClick={() => setEntity(true)}>
+            <button type="button" aria-pressed={entity} onClick={() => setEntity(true)}>
               For an entity
             </button>
           </div>
@@ -121,7 +121,7 @@ export function AccreditationBox({ raise, investor, state, onChange }: { raise: 
             <input id="accreditedAgree" type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} style={{ marginTop: 3 }} />
             <span>This is true. Record the signed statement on Stellar.</span>
           </label>
-          <button className="btn btn-primary btn-block" disabled={!agreed || busy !== null} onClick={sign}>
+          <button type="button" className="btn btn-primary btn-block" disabled={!agreed || busy !== null} onClick={sign}>
             {busy === "sign" ? "Signing…" : "Sign accreditation statement"}
           </button>
           <p className="small" style={{ margin: 0 }}>
@@ -136,9 +136,14 @@ export function AccreditationBox({ raise, investor, state, onChange }: { raise: 
         </p>
       )}
       {state.selfCertified && raise.terms.verifier && IS_TESTNET && (
-        <button className="btn btn-secondary btn-block" disabled={busy !== null} onClick={verify}>
+        <button type="button" className="btn btn-secondary btn-block" disabled={busy !== null} onClick={verify}>
           {busy === "verify" ? "Verifying…" : "Get verified (testnet verifier)"}
         </button>
+      )}
+      {busy && (
+        <Toast kind="pending" title={busy === "sign" ? "Recording accreditation statement" : "Verifying accreditation"}>
+          Waiting for Stellar confirmation.
+        </Toast>
       )}
       {hash && <Toast kind="ok" title="Recorded on Stellar"><TxLink hash={hash} /></Toast>}
       {error && <Toast kind="error" title="That didn't go through">{error}</Toast>}
