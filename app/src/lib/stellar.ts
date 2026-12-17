@@ -52,6 +52,7 @@ export class TxError extends Error {
   constructor(
     message: string,
     public readonly hash?: string,
+    public readonly code?: "INSUFFICIENT_BALANCE",
   ) {
     super(message);
   }
@@ -122,23 +123,78 @@ export async function classic(
   return options?.sponsor && FEE_SPONSORSHIP_ENABLED ? submitSponsored(signed) : submitTransaction(signed);
 }
 
-async function submitSponsored(signedInner: Transaction): Promise<TxResult> {
-  const res = await fetch("/api/sponsor", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ xdr: signedInner.toXDR() }),
-  });
-  const body = (await res.json().catch(() => ({}))) as { hash?: string; returnValue?: unknown; error?: string };
-  if (!res.ok || !body.hash) {
-    throw new TxError(body.error ?? "Sponsored transaction failed.", body.hash);
+type SponsorResponseBody = {
+  hash?: string;
+  returnValue?: unknown;
+  error?: string;
+  code?: string;
+  submitted?: boolean;
+  fallbackAllowed?: boolean;
+};
+
+/**
+ * Attempts to submit a signed inner transaction through /api/sponsor.
+ * Falls back to direct submission only when the sponsor explicitly refuses
+ * before submitting to Stellar (or the route itself is unavailable with 503/404).
+ * Never resubmits after a timeout, network error, or post-submission failure
+ * because the fee-bump transaction may already have landed.
+ */
+export async function submitSponsored(
+  signedInner: Transaction,
+  directSubmit: (tx: Transaction | FeeBumpTransaction) => Promise<TxResult> = submitTransaction,
+): Promise<TxResult> {
+  let res: Response;
+  try {
+    res = await fetch("/api/sponsor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ xdr: signedInner.toXDR() }),
+    });
+  } catch {
+    throw new TxError(
+      "Fee sponsorship timed out or lost connection. Check your transaction status before retrying.",
+    );
   }
-  return { hash: body.hash, returnValue: body.returnValue };
+
+  const body = (await res.json().catch(() => ({}))) as SponsorResponseBody;
+  if (res.ok && body.hash) {
+    return { hash: body.hash, returnValue: body.returnValue };
+  }
+
+  const refusedBeforeSubmission = body.submitted === false && body.fallbackAllowed === true && !body.hash;
+  const serviceUnavailableBeforeRoute =
+    (res.status === 503 || res.status === 404) && body.submitted !== true && !body.hash;
+
+  if (refusedBeforeSubmission || serviceUnavailableBeforeRoute) {
+    return directSubmit(signedInner);
+  }
+
+  throw new TxError(body.error ?? "Sponsored transaction failed.", body.hash);
+}
+
+/** Simulates a Soroban transaction and returns its RPC-estimated minResourceFee in stroops. */
+export async function simulateResourceFee(tx: Transaction): Promise<bigint> {
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new TxError(explain(sim.error));
+  }
+  return BigInt(sim.minResourceFee);
+}
+
+function isInsufficientBalanceRejection(sent: rpc.Api.SendTransactionResponse): boolean {
+  return sent.errorResult?.result.type === "txInsufficientBalance";
 }
 
 /** Submits a signed Transaction or FeeBumpTransaction to Soroban RPC and waits for confirmation. */
 export async function submitTransaction(tx: Transaction | FeeBumpTransaction): Promise<TxResult> {
   const sent = await server.sendTransaction(tx);
-  if (sent.status === "ERROR") throw new TxError("The network rejected the transaction.", sent.hash);
+  if (sent.status === "ERROR") {
+    throw new TxError(
+      "The network rejected the transaction.",
+      sent.hash,
+      isInsufficientBalanceRejection(sent) ? "INSUFFICIENT_BALANCE" : undefined,
+    );
+  }
   for (let i = 0; i < 40; i++) {
     const res = await server.getTransaction(sent.hash);
     if (res.status === rpc.Api.GetTransactionStatus.SUCCESS) {

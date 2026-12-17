@@ -15,7 +15,7 @@ import {
   type AllowedShareAsset,
 } from "@/lib/fee-sponsor";
 import { isSanctioned } from "@/lib/ofac";
-import { read, submitTransaction, TxError } from "@/lib/stellar";
+import { read, simulateResourceFee, submitTransaction, TxError } from "@/lib/stellar";
 
 function sponsorKeypair(): Keypair | null {
   const secret = process.env.DVDND_SPONSOR_SECRET;
@@ -60,22 +60,55 @@ export async function GET() {
 export async function POST(req: Request) {
   const kp = sponsorKeypair();
   if (!kp) {
-    return NextResponse.json({ error: "Fee sponsorship is disabled on this deployment." }, { status: 503 });
+    return NextResponse.json(
+      {
+        error: "Fee sponsorship is disabled on this deployment.",
+        code: "DISABLED",
+        submitted: false,
+        fallbackAllowed: true,
+      },
+      { status: 503 },
+    );
   }
 
   const body = (await req.json().catch(() => ({}))) as { xdr?: string };
+  let submissionStarted = false;
 
   try {
     const allowedShareAssets = await loadAllowedShareAssets();
     const { innerTx, action } = validateSponsorableTransaction(body.xdr ?? "", { allowedShareAssets });
 
     if (await isSanctioned(innerTx.source).catch(() => true)) {
-      throw new SponsorError("This wallet is not eligible for fee sponsorship.", 403, "SANCTIONED");
+      throw new SponsorError("This wallet is not eligible for fee sponsorship.", 403, "SANCTIONED", false);
     }
 
-    const { feeBump, sponsorFeeStroops } = wrapWithFeeBump(innerTx, kp);
+    let simulatedResourceFeeStroops: bigint | undefined;
+    if (action.kind === "vault" || action.kind === "offering") {
+      try {
+        simulatedResourceFeeStroops = await simulateResourceFee(innerTx);
+      } catch (e) {
+        if (e instanceof TxError) {
+          throw new SponsorError(`Transaction simulation failed: ${e.message}`, 400, "SIMULATION_FAILED", false);
+        }
+        return NextResponse.json(
+          {
+            error: "Fee sponsor could not simulate the transaction right now.",
+            code: "SPONSOR_UNAVAILABLE",
+            submitted: false,
+            fallbackAllowed: true,
+          },
+          { status: 503 },
+        );
+      }
+    }
+
+    const { feeBump, sponsorFeeStroops } = wrapWithFeeBump(innerTx, kp, {
+      action,
+      simulatedResourceFeeStroops,
+    });
     defaultSponsorLimiter.checkAndRecord(innerTx.source, sponsorFeeStroops);
 
+    submissionStarted = true;
     const res = await submitTransaction(feeBump);
     return NextResponse.json({
       hash: res.hash,
@@ -86,11 +119,47 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     if (e instanceof SponsorError) {
-      return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
+      return NextResponse.json(
+        {
+          error: e.message,
+          code: e.code,
+          submitted: false,
+          fallbackAllowed: e.fallbackAllowed,
+        },
+        { status: e.status },
+      );
+    }
+    if (e instanceof TxError && e.code === "INSUFFICIENT_BALANCE") {
+      return NextResponse.json(
+        {
+          error: "Fee sponsor account has insufficient XLM balance.",
+          code: "BUDGET_EXCEEDED",
+          submitted: false,
+          fallbackAllowed: true,
+        },
+        { status: 503 },
+      );
+    }
+    if (!submissionStarted) {
+      return NextResponse.json(
+        {
+          error: "Fee sponsor is temporarily unavailable.",
+          code: "SPONSOR_UNAVAILABLE",
+          submitted: false,
+          fallbackAllowed: true,
+        },
+        { status: 503 },
+      );
     }
     if (e instanceof TxError) {
-      return NextResponse.json({ error: e.message, hash: e.hash }, { status: 502 });
+      return NextResponse.json(
+        { error: e.message, hash: e.hash, submitted: true, fallbackAllowed: false },
+        { status: 502 },
+      );
     }
-    return NextResponse.json({ error: "Couldn't sponsor the transaction." }, { status: 502 });
+    return NextResponse.json(
+      { error: "Couldn't sponsor the transaction.", submitted: true, fallbackAllowed: false },
+      { status: 502 },
+    );
   }
 }

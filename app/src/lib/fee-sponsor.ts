@@ -1,6 +1,7 @@
 // Server-only CAP-15 fee sponsorship: validates allowlisted investor
-// transactions, enforces per-account and global budget limits, and wraps
-// signed inner transactions in a sponsor-paid FeeBumpTransaction.
+// transactions, enforces simulated-fee ceilings and best-effort per-instance
+// rate/budget limits, and wraps signed inner transactions in a sponsor-paid
+// FeeBumpTransaction.
 
 import "server-only";
 import {
@@ -22,17 +23,29 @@ export const ALLOWED_VAULT_METHODS = new Set(["claim", "lock", "unlock"]);
 /** Offering methods eligible for fee sponsorship (investor arg is index 1). */
 export const ALLOWED_OFFERING_METHODS = new Set(["claim_tokens"]);
 
-/** Maximum inner transaction fee the sponsor will accept (0.2 XLM). */
-export const MAX_INNER_FEE_STROOPS = 2_000_000n;
+/** Maximum inclusion fee per inner operation (0.001 XLM; 100x BASE_FEE). */
+export const MAX_INCLUSION_FEE_STROOPS = 10_000n;
 
-/** Maximum outer fee-bump ceiling the sponsor will sign (0.25 XLM). */
-export const MAX_SPONSOR_FEE_STROOPS = 2_500_000n;
+/** Absolute maximum inner transaction fee the sponsor will accept (0.05 XLM). */
+export const MAX_INNER_FEE_STROOPS = 500_000n;
 
-/** Per-account sliding window defaults: 10 sponsored transactions per hour. */
+/** Absolute maximum outer fee-bump ceiling the sponsor will sign (0.05 XLM). */
+export const MAX_SPONSOR_FEE_STROOPS = 500_000n;
+
+/** Headroom applied to simulated Soroban resource fees (1.25x + 10,000 stroops). */
+export const SIMULATED_FEE_HEADROOM_BPS = 12_500n;
+export const SIMULATED_FEE_BUFFER_STROOPS = 10_000n;
+
+/** Per-instance sliding window defaults: 10 sponsored transactions per hour per account. */
 export const DEFAULT_ACCOUNT_WINDOW_MS = 60 * 60 * 1000;
 export const DEFAULT_MAX_PER_ACCOUNT = 10;
 
-/** Global rolling 24h sponsor spend cap (5 XLM on testnet). */
+/**
+ * Best-effort per-instance rolling 24h sponsor spend cap (5 XLM on testnet).
+ * In-memory limits reset on serverless cold starts and are not shared across
+ * Vercel instances; keep a small XLM balance on the sponsor wallet as the real
+ * protocol-level hard cap.
+ */
 export const DEFAULT_BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_DAILY_BUDGET_STROOPS = 50_000_000n;
 
@@ -53,9 +66,11 @@ export class SponsorError extends Error {
       | "NOT_ALLOWED"
       | "INVALID_SIGNATURE"
       | "FEE_TOO_HIGH"
+      | "SIMULATION_FAILED"
       | "RATE_LIMITED"
       | "BUDGET_EXCEEDED"
       | "SANCTIONED",
+    public readonly fallbackAllowed: boolean = false,
   ) {
     super(message);
   }
@@ -68,12 +83,15 @@ export type ValidationContext = {
   usdcIssuer?: string;
   allowedShareAssets: readonly AllowedShareAsset[];
   maxInnerFeeStroops?: bigint;
+  maxInclusionFeeStroops?: bigint;
 };
 
 export type ValidatedSponsorRequest = {
   innerTx: Transaction;
   action: SponsorAction;
   innerFeeStroops: bigint;
+  innerInclusionFeeStroops: bigint;
+  sorobanResourceFeeStroops: bigint;
 };
 
 type ParsedInvokeHostFunctionOp = {
@@ -197,33 +215,48 @@ export function validateSponsorableTransaction(innerXdr: string, context: Valida
   const offeringContract = context.offeringContract ?? CONTRACTS.offering;
   const usdcIssuer = context.usdcIssuer ?? USDC_ISSUER;
   const maxInnerFeeStroops = context.maxInnerFeeStroops ?? MAX_INNER_FEE_STROOPS;
+  const maxInclusionFeeStroops = context.maxInclusionFeeStroops ?? MAX_INCLUSION_FEE_STROOPS;
 
   let parsed: Transaction | FeeBumpTransaction;
   try {
     parsed = TransactionBuilder.fromXDR(innerXdr, networkPassphrase);
   } catch {
-    throw new SponsorError("Invalid Stellar transaction XDR.", 400, "INVALID_XDR");
+    throw new SponsorError("Invalid Stellar transaction XDR.", 400, "INVALID_XDR", false);
   }
 
   if (parsed instanceof FeeBumpTransaction) {
-    throw new SponsorError("Already-wrapped fee-bump transactions cannot be re-sponsored.", 400, "NOT_ALLOWED");
+    throw new SponsorError("Already-wrapped fee-bump transactions cannot be re-sponsored.", 400, "NOT_ALLOWED", false);
   }
 
   if (parsed.operations.length !== 1) {
-    throw new SponsorError("Sponsored transactions must contain exactly one allowlisted operation.", 403, "NOT_ALLOWED");
+    throw new SponsorError("Sponsored transactions must contain exactly one allowlisted operation.", 403, "NOT_ALLOWED", false);
   }
 
   const innerFeeStroops = BigInt(parsed.fee);
+  const sorobanResourceFeeStroops = sorobanResourceFee(parsed);
+  const innerInclusionFeeStroops =
+    innerFeeStroops > sorobanResourceFeeStroops ? innerFeeStroops - sorobanResourceFeeStroops : 0n;
+
+  if (innerInclusionFeeStroops > maxInclusionFeeStroops) {
+    throw new SponsorError(
+      `Inner inclusion fee (${innerInclusionFeeStroops} stroops) exceeds the sponsorship cap (${maxInclusionFeeStroops} stroops).`,
+      400,
+      "FEE_TOO_HIGH",
+      true,
+    );
+  }
+
   if (innerFeeStroops > maxInnerFeeStroops) {
     throw new SponsorError(
       `Inner transaction fee (${innerFeeStroops} stroops) exceeds the sponsorship cap (${maxInnerFeeStroops} stroops).`,
       400,
       "FEE_TOO_HIGH",
+      true,
     );
   }
 
   if (!hasValidSourceSignature(parsed)) {
-    throw new SponsorError("Inner transaction must be signed by its source account.", 400, "INVALID_SIGNATURE");
+    throw new SponsorError("Inner transaction must be signed by its source account.", 400, "INVALID_SIGNATURE", false);
   }
 
   const action = inspectOperation(parsed.operations[0]!, parsed.source, {
@@ -233,12 +266,23 @@ export function validateSponsorableTransaction(innerXdr: string, context: Valida
     usdcIssuer,
     allowedShareAssets: context.allowedShareAssets,
     maxInnerFeeStroops,
+    maxInclusionFeeStroops,
   });
 
-  return { innerTx: parsed, action, innerFeeStroops };
+  if (action.kind === "trade" && sorobanResourceFeeStroops > 0n) {
+    throw new SponsorError("Classic offer transactions cannot carry Soroban resource fees.", 400, "FEE_TOO_HIGH", true);
+  }
+
+  return {
+    innerTx: parsed,
+    action,
+    innerFeeStroops,
+    innerInclusionFeeStroops,
+    sorobanResourceFeeStroops,
+  };
 }
 
-function sorobanResourceFee(innerTx: Transaction): bigint {
+export function sorobanResourceFee(innerTx: Transaction): bigint {
   const env = innerTx.toEnvelope();
   if (env.type === "envelopeTypeTx") {
     const ext = env.value.tx.ext;
@@ -250,31 +294,82 @@ function sorobanResourceFee(innerTx: Transaction): bigint {
 }
 
 /**
+ * Computes the outer CAP-15 fee-bump ceiling for a validated action.
+ * Classic SDEX offers are capped at 2x MAX_INCLUSION_FEE_STROOPS (0.002 XLM).
+ * Soroban calls are bounded tightly around the RPC-simulated resource fee
+ * (1.25x + 10,000 stroops + outer inclusion cap), never exceeding hardCeilingStroops.
+ */
+export function computeSponsorFeeCeiling(options: {
+  action?: SponsorAction;
+  simulatedResourceFeeStroops?: bigint;
+  hardCeilingStroops?: bigint;
+  maxInclusionFeeStroops?: bigint;
+}): bigint {
+  const hardCeiling = options.hardCeilingStroops ?? MAX_SPONSOR_FEE_STROOPS;
+  const maxOuterInclusion = 2n * (options.maxInclusionFeeStroops ?? MAX_INCLUSION_FEE_STROOPS);
+
+  if (options.action?.kind === "trade") {
+    return maxOuterInclusion < hardCeiling ? maxOuterInclusion : hardCeiling;
+  }
+
+  if (options.simulatedResourceFeeStroops !== undefined) {
+    const allowedResourceFee =
+      (options.simulatedResourceFeeStroops * SIMULATED_FEE_HEADROOM_BPS) / 10_000n + SIMULATED_FEE_BUFFER_STROOPS;
+    const dynamicCeiling = allowedResourceFee + maxOuterInclusion;
+    return dynamicCeiling < hardCeiling ? dynamicCeiling : hardCeiling;
+  }
+
+  return hardCeiling;
+}
+
+/**
  * Wraps a validated inner transaction in a CAP-15 FeeBumpTransaction signed by
  * the server-side sponsor keypair.
  */
 export function wrapWithFeeBump(
   innerTx: Transaction,
   sponsor: Keypair,
-  options: { networkPassphrase?: string; maxSponsorFeeStroops?: bigint; minBaseFeeStroops?: bigint } = {},
-): { feeBump: FeeBumpTransaction; sponsorFeeStroops: bigint } {
+  options: {
+    networkPassphrase?: string;
+    action?: SponsorAction;
+    simulatedResourceFeeStroops?: bigint;
+    maxSponsorFeeStroops?: bigint;
+    maxInclusionFeeStroops?: bigint;
+    minBaseFeeStroops?: bigint;
+  } = {},
+): { feeBump: FeeBumpTransaction; sponsorFeeStroops: bigint; feeCeilingStroops: bigint } {
   const networkPassphrase = options.networkPassphrase ?? NETWORK.passphrase;
-  const maxSponsorFee = options.maxSponsorFeeStroops ?? MAX_SPONSOR_FEE_STROOPS;
+  const maxInclusionFee = options.maxInclusionFeeStroops ?? MAX_INCLUSION_FEE_STROOPS;
+  const feeCeilingStroops = computeSponsorFeeCeiling({
+    action: options.action,
+    simulatedResourceFeeStroops: options.simulatedResourceFeeStroops,
+    hardCeilingStroops: options.maxSponsorFeeStroops ?? MAX_SPONSOR_FEE_STROOPS,
+    maxInclusionFeeStroops: maxInclusionFee,
+  });
   const minBaseFee = options.minBaseFeeStroops ?? 100n;
   const innerOps = BigInt(Math.max(innerTx.operations.length, 1));
   const resourceFee = sorobanResourceFee(innerTx);
   const innerFee = BigInt(innerTx.fee);
   const inclusionPool = innerFee > resourceFee ? innerFee - resourceFee : 0n;
   const innerInclusionFee = (inclusionPool + innerOps - 1n) / innerOps;
+  if (innerInclusionFee > maxInclusionFee) {
+    throw new SponsorError(
+      `Inner inclusion fee (${innerInclusionFee} stroops) exceeds sponsor inclusion cap (${maxInclusionFee} stroops).`,
+      400,
+      "FEE_TOO_HIGH",
+      true,
+    );
+  }
   // CAP-15 requires baseFee >= max(innerInclusionFee, BASE_FEE); outer total is
   // baseFee * (innerOps + 1) + sorobanResourceFee.
   const baseFee = innerInclusionFee > minBaseFee ? innerInclusionFee : minBaseFee;
   const expectedOuterFee = baseFee * (innerOps + 1n) + resourceFee;
-  if (expectedOuterFee > maxSponsorFee) {
+  if (expectedOuterFee > feeCeilingStroops) {
     throw new SponsorError(
-      `Fee-bump total (${expectedOuterFee} stroops) exceeds sponsor ceiling (${maxSponsorFee} stroops).`,
+      `Fee-bump total (${expectedOuterFee} stroops) exceeds sponsor ceiling (${feeCeilingStroops} stroops).`,
       400,
       "FEE_TOO_HIGH",
+      true,
     );
   }
 
@@ -285,7 +380,7 @@ export function wrapWithFeeBump(
     networkPassphrase,
   );
   feeBump.sign(sponsor);
-  return { feeBump, sponsorFeeStroops: BigInt(feeBump.fee) };
+  return { feeBump, sponsorFeeStroops: BigInt(feeBump.fee), feeCeilingStroops };
 }
 
 export type RateLimitOptions = {
@@ -297,8 +392,11 @@ export type RateLimitOptions = {
 };
 
 /**
- * In-memory per-account sliding-window rate limiter plus global rolling
- * spend-cap guard for testnet fee sponsorship.
+ * Best-effort in-memory per-instance sliding-window rate limiter and rolling
+ * spend-cap soft brake for testnet fee sponsorship.
+ * Because serverless deployments (e.g., Vercel) run isolated instances that
+ * reset on cold starts, keep a small funded balance on the sponsor account as
+ * the real protocol-level hard cap (or back this with a shared store).
  */
 export class SponsorRateLimiter {
   private readonly accountWindowMs: number;
@@ -328,6 +426,7 @@ export class SponsorRateLimiter {
         `Fee sponsorship limit reached (${this.maxPerAccount} transactions per hour for this account).`,
         429,
         "RATE_LIMITED",
+        true,
       );
     }
 
@@ -337,7 +436,12 @@ export class SponsorRateLimiter {
     }
     const spent = this.spendLog.reduce((sum, item) => sum + item.stroops, 0n);
     if (spent + feeStroops > this.dailyBudgetStroops) {
-      throw new SponsorError("Daily fee sponsorship budget exhausted. Try again later.", 429, "BUDGET_EXCEEDED");
+      throw new SponsorError(
+        "Fee sponsorship budget exhausted on this server instance. Try again later.",
+        429,
+        "BUDGET_EXCEEDED",
+        true,
+      );
     }
 
     recent.push(ts);
